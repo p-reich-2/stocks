@@ -1,0 +1,22 @@
+{
+  "portfolio": [
+    {"symbol": "SPY", "name": "SPDR S&P 500 ETF", "na_valuation": true},
+    {"symbol": "QQQ", "name": "Invesco QQQ Trust", "na_valuation": true},
+    {"symbol": "BTC-USD", "name": "Bitcoin", "na_valuation": true},
+    {"symbol": "TSLA", "name": "Tesla"},
+    {"symbol": "SPCX", "name": "SpaceX"},
+    {"symbol": "AMZN", "name": "Amazon"},
+    {"symbol": "NVDA", "name": "NVIDIA"},
+    {"symbol": "AMD", "name": "Advanced Micro Devices"},
+    {"symbol": "MU", "name": "Micron Technology"},
+    {"symbol": "GOOGL", "name": "Alphabet"},
+    {"symbol": "PLTR", "name": "Palantir"},
+    {"symbol": "IONQ", "name": "IonQ"},
+    {"symbol": "SOFI", "name": "SoFi Technologies"}
+  ],
+  "watchlist": [
+    {"symbol": "COST", "name": "Costco"},
+    {"symbol": "CAT", "name": "Caterpillar"},
+    {"symbol": "MSFT", "name": "Microsoft"}
+  ]
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stock Wall</title>
+<link rel="stylesheet" href="vendor/uPlot.min.css">
+<style>
+:root{--bg:#07090c;--card:#0d1117;--bd:#1c232d;--tx:#e6edf3;--mut:#7d8a99;--up:#26c281;--dn:#f0545f;--warn:#e3b341}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:16px;padding:8px 16px;border-bottom:1px solid var(--bd);flex:none}
+header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.3px}
+header .sp{flex:1}#upd{color:var(--mut)}#stale{color:var(--warn);display:none}
+button{background:#161d27;color:var(--tx);border:1px solid #2a3544;border-radius:6px;padding:6px 14px;font:inherit;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}#msg{color:var(--mut);font-size:12px}
+.wrap{display:flex;flex:1;min-height:0}
+aside{width:260px;flex:none;border-right:1px solid var(--bd);overflow:auto;padding:10px 0}
+aside h2{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:4px 14px 8px;font-weight:600}
+.row{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:9px 14px;border-bottom:1px solid #121820}
+.row .t{font-weight:700}.row .n{color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .p{text-align:right;font-weight:600}.row .c{text-align:right;font-size:12px}
+.row .x{grid-column:1/3;text-align:right;font-size:11px;color:var(--mut)}
+main{flex:1;min-width:0;overflow:auto;padding:12px;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));grid-auto-rows:minmax(330px,1fr)}
+.tile{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;min-width:0;min-height:0}
+.th{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.tk{font-size:18px;font-weight:700}.nm{color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr{font-size:24px;font-weight:700;text-align:right}.ch{text-align:right;font-size:13px;font-weight:600}
+.ext{text-align:right;font-size:12px;color:var(--mut);min-height:16px}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.chart{flex:1;min-height:90px;margin:6px 0 4px;position:relative}
+.rng{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mut)}
+.bar{flex:1;height:4px;background:#1c2530;border-radius:2px;position:relative}
+.bar i{position:absolute;top:-3px;width:3px;height:10px;background:var(--tx);border-radius:2px;transform:translateX(-1px)}
+.met{display:flex;gap:16px;margin:8px 0 6px;font-size:12px;color:var(--mut)}.met b{color:var(--tx);font-weight:600;margin-left:4px}
+.art{font-size:12px;border-top:1px solid #151c25;padding-top:7px}
+.art a{color:#8ab4ff;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.art a:hover{text-decoration:underline}.art span{color:var(--mut);font-size:11px}
+.old{color:var(--warn)}
+.u-legend{display:none}
+@media (min-width:2800px){html{zoom:1.35}}
+</style></head><body>
+<header><h1>STOCK WALL</h1><span id="upd">Loading…</span><span id="stale">⚠ some prices are over 30 min old</span><span class="sp"></span><span id="msg"></span><button id="rf" title="Refresh prices now">⟳ Refresh prices</button></header>
+<div class="wrap"><aside><h2>Watchlist</h2><div id="wl"></div></aside><main id="grid"></main></div>
+<script src="config.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+let D=null, live={}, charts={}, uplotReady=null;
+const fmt=(v,d=2)=>v==null?'N/A':v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const px=v=>v==null?'—':(v>=10000?fmt(v,0):fmt(v,2));
+const sg=v=>v>0?'+':(v<0?'−':'');
+const cls=v=>v>0?'up':(v<0?'dn':'');
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function age(ts){const m=Math.max(0,Math.round((Date.now()/1000-ts)/60));if(m<60)return m+'m ago';const h=Math.round(m/60);return h<48?h+'h ago':Math.round(h/24)+'d ago'}
+function etNow(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value]));return {wd:p.weekday,h:+p.hour%24}}
+function marketOpen(){const e=etNow();return !['Sat','Sun'].includes(e.wd)&&e.h>=4&&e.h<20}
+function view(s){const r=Object.assign({},D.tickers[s]),l=live[s];if(l&&l.at>=(r.price_at||0)){Object.assign(r,{price:l.price,chg:l.chg,chg_pct:l.chg_pct,price_at:l.at});if(!l.keepExt)delete r.ext}return r}
+function isStale(r){return r.price_at&&(r.symbol.endsWith('-USD')||marketOpen())&&(Date.now()/1000-r.price_at)>1800}
+function chgTxt(r){return r.chg==null?'':`${sg(r.chg)}$${fmt(Math.abs(r.chg))} (${sg(r.chg_pct)}${fmt(Math.abs(r.chg_pct))}%)`}
+function extTxt(r){return r.ext?`${r.ext.label} $${px(r.ext.price)} <span class="${cls(r.ext.chg_pct)}">${r.ext.chg_pct==null?'':sg(r.ext.chg_pct)+fmt(Math.abs(r.ext.chg_pct))+'%'}</span>`:''}
+function pe(v){return v==null||v<=0?'N/A':fmt(v,1)}
+function tile(s){const r=view(s),na=r.na_valuation;
+ const pos=(r.hi52!=null&&r.lo52!=null&&r.hi52>r.lo52&&r.price!=null)?Math.min(100,Math.max(0,(r.price-r.lo52)/(r.hi52-r.lo52)*100)):null;
+ const n=r.news;
+ return `<div class="tile" id="t-${s}"><div class="th"><div style="min-width:0"><div class="tk">${esc(s.replace('-USD',''))}</div><div class="nm">${esc(r.name)}</div></div><div><div class="pr" data-k="pr">$${px(r.price)}</div><div class="ch ${cls(r.chg)}" data-k="ch">${chgTxt(r)}</div></div></div>
+ <div class="ext" data-k="ext">${extTxt(r)}</div><div class="chart" id="c-${s}"></div>
+ <div class="rng"><span>$${px(r.lo52)}</span><div class="bar">${pos==null?'':`<i style="left:${pos}%"></i>`}</div><span>$${px(r.hi52)}</span><span>52w</span></div>
+ <div class="met"><span>P/E<b>${na?'N/A':pe(r.pe)}</b></span><span>Fwd P/E<b>${na?'N/A':pe(r.fpe)}</b></span><span>PEG<b>${na||r.peg==null||r.peg<=0?'N/A':fmt(r.peg)}</b></span></div>
+ <div class="art">${n?`<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a><span>${esc(n.source)} · ${age(n.ts)}</span>`:'<span>No recent article</span>'}</div></div>`}
+function row(s){const r=view(s);
+ return `<div class="row" id="w-${s}"><div><div class="t">${esc(s)}</div><div class="n">${esc(r.name)}</div></div><div><div class="p" data-k="pr">$${px(r.price)}</div><div class="c ${cls(r.chg)}" data-k="ch">${r.chg==null?'':sg(r.chg_pct)+fmt(Math.abs(r.chg_pct))+'%'}</div></div><div class="x" data-k="ext">${extTxt(r)}</div></div>`}
+function patch(){ // update numbers in place without redrawing charts
+ [...D.portfolio,...D.watchlist].forEach(s=>{const r=view(s),el=$('t-'+s)||$('w-'+s);if(!el)return;
+  const set=(k,h,c)=>{const e=el.querySelector(`[data-k=${k}]`);if(e){e.innerHTML=h;if(c!=null)e.className=e.className.replace(/\b(up|dn)\b/g,'').trim()+' '+c}};
+  set('pr','$'+px(r.price));set('ch',el.classList.contains('tile')?chgTxt(r):(r.chg==null?'':sg(r.chg_pct)+fmt(Math.abs(r.chg_pct))+'%'),cls(r.chg));set('ext',extTxt(r))})}
+function header(){const t=new Date(D.generated_at*1000);
+ const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(t);
+ const px_=Object.values(D.tickers).map(r=>r.price_at||0);const lastPx=Math.max(...px_);
+ const lp=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(lastPx*1000));
+ $('upd').textContent='Last updated '+p+' · newest price '+lp;
+ $('stale').style.display=Object.values(D.tickers).some(r=>isStale(view(r.symbol)))?'inline':'none'}
+function render(){
+ $('grid').innerHTML=D.portfolio.map(tile).join('');$('wl').innerHTML=D.watchlist.map(row).join('');header();
+ charts={};setTimeout(drawCharts,0)}
+function loadUplot(){return uplotReady||(uplotReady=new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/uPlot.iife.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)}))}
+function drawCharts(){loadUplot().then(()=>{D.portfolio.forEach(s=>{const r=D.tickers[s],el=$('c-'+s);if(!el||!r.chart)return;
+ const x=r.chart.d.map(d=>Date.parse(d+'T12:00:00Z')/1000),y=r.chart.c,c=y[y.length-1]>=y[0]?'#26c281':'#f0545f';
+ const w=el.clientWidth,h=el.clientHeight;if(w<10||h<10)return;
+ new uPlot({width:w,height:h,legend:{show:false},cursor:{show:false},select:{show:false},padding:[6,4,0,0],
+  scales:{x:{time:false},y:{range:(u,a,b)=>{const p=(b-a)*.08||1;return[a-p,b+p]}}},
+  axes:[{show:false},{show:false}],
+  series:[{},{stroke:c,width:2,fill:c+'22',points:{show:false}}]},[x,y],el)})}).catch(()=>{})}
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{D&&render()},300)});
+async function loadData(){const r=await fetch('data.json?t='+Date.now(),{cache:'no-store'});D=await r.json();render()}
+async function refreshPrices(){const msg=[];
+ try{await loadData()}catch(e){msg.push('data.json failed')}
+ try{const r=await fetch('https://api.exchange.coinbase.com/products/BTC-USD/stats');const j=await r.json(),last=+j.last,open=+j.open;
+  if(last&&open&&D&&D.tickers['BTC-USD']){live['BTC-USD']={price:+last.toFixed(2),chg:+(last-open).toFixed(2),chg_pct:+((last-open)/open*100).toFixed(2),at:Date.now()/1000}}}catch(e){msg.push('BTC unavailable')}
+ const key=(window.FINNHUB_KEY||'').trim();
+ if(key&&D){const syms=[...D.portfolio,...D.watchlist].filter(s=>!s.endsWith('-USD'));
+  await Promise.all(syms.map(async s=>{try{const j=await (await fetch('https://finnhub.io/api/v1/quote?symbol='+encodeURIComponent(s)+'&token='+encodeURIComponent(key))).json();
+   if(j&&j.c){live[s]={price:j.c,chg:j.d,chg_pct:j.dp,at:j.t||Date.now()/1000,keepExt:false}}}catch(e){}}));}
+ else msg.push('no Finnhub key — stocks update from data.json');
+ if(D){patch();header()}
+ $('msg').textContent=msg.join(' · ')}
+let cd=null;$('rf').onclick=async()=>{const b=$('rf');b.disabled=true;let n=60;
+ try{await refreshPrices()}catch(e){}
+ const t=setInterval(()=>{n--;b.textContent=n>0?'Refresh in '+n+'s':'⟳ Refresh prices';if(n<=0){clearInterval(t);b.disabled=false}},1000);b.textContent='Refresh in 60s'};
+loadData().catch(e=>{$('upd').textContent='Could not load data.json'});
+setInterval(()=>{loadData().catch(()=>{})},15*60*1000);
+setInterval(()=>{if(D)header()},60000);
+})();
+</script></body></html>
